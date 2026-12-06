@@ -1,0 +1,39 @@
+name: Test LF Only
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  test-lf:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: curl, xml, mbstring
+
+      - name: Fetch LF via full browser
+        run: |
+          xvfb-run -a google-chrome \
+            --no-sandbox \
+            --disable-blink-features=AutomationControlled \
+            --user-agent="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36" \
+            --dump-dom \
+            --virtual-time-budget=10000 \
+            "https://www.lebanese-forces.com/timeline/" > /tmp/lf.html || true
+          ls -lh /tmp/lf.html
+
+      - name: Run LF script only
+        run: |
+          mkdir -p lf_out
+          php lf_timeline_rss.php > lf_out/lf_timeline_rss.xml || true
+          cat lf_out/lf_timeline_rss.xml
