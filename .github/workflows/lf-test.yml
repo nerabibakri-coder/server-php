@@ -19,18 +19,26 @@ jobs:
           php-version: '8.2'
           extensions: curl, xml, mbstring
 
-      - name: Fetch LF via full browser
+      - name: Enable Cloudflare WARP (Bypass IP Block)
         run: |
-          timeout 20s xvfb-run -a google-chrome \
-            --no-sandbox \
-            --disable-blink-features=AutomationControlled \
-            --user-agent="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36" \
-            --dump-dom \
-            "https://www.lebanese-forces.com/timeline/" > /tmp/lf.html || true
+          curl -fsSL https://pkg.cloudflareclient.com/pubkey.gpg | sudo gpg --yes --dearmor --output /usr/share/keyrings/cloudflare-warp-archive-keyring.gpg
+          echo "deb [signed-by=/usr/share/keyrings/cloudflare-warp-archive-keyring.gpg] https://pkg.cloudflareclient.com/ $(lsb_release -cs) main" | sudo tee /etc/apt/sources.list.d/cloudflare-client.list
+          sudo apt-get update && sudo apt-get install -y cloudflare-warp
+          warp-cli --accept-tos registration new
+          warp-cli --accept-tos connect
+          sleep 5
+          curl -s https://cloudflare.com | grep -E "ip=|warp="
+
+      - name: Fetch LF via WARP
+        run: |
+          curl -sL --compressed \
+            -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36" \
+            -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" \
+            -H "Accept-Language: ar-LB,ar;q=0.9,en;q=0.8" \
+            -H "Referer: https://lebanese-forces.com" \
+            "https://lebanese-forces.com" > /tmp/lf.html
           ls -lh /tmp/lf.html
 
       - name: Run LF script only
         run: |
-          mkdir -p lf_out
-          php lf_timeline_rss.php > lf_out/lf_timeline_rss.xml || true
-          cat lf_out/lf_timeline_rss.xml
+          php lf_timeline_rss.php
