@@ -25,11 +25,6 @@ jobs:
           php-version: '8.2'
           extensions: curl, xml, mbstring
 
-      - name: Fetch LF from ProFreeHost safely
-        continue-on-error: true
-        run: |
-          curl -sL --max-time 15 -A "Mozilla/5.0" "http://ezyro.com" > /tmp/lf_from_pfh.xml || true
-
       - name: Generate RSS XML files
         run: |
           mkdir -p public
