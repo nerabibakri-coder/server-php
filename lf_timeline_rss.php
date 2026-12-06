@@ -1,67 +1,20 @@
 <?php
 declare(strict_types=1);
 
-const LF_URL      = 'https://lebanese-forces.com';
-const FEED_TITLE  = 'Lebanese Forces – على مدار الساعة (Timeline)';
-const FEED_DESC   = 'Live timeline news from Lebanese Forces Official Website';
-const FEED_LANG   = 'ar';
-const TIMEOUT_SEC = 25;
+const LF_URL     = 'https://www.lebanese-forces.com/timeline/';
+const FEED_TITLE = 'Lebanese Forces – على مدار الساعة (Timeline)';
+const FEED_DESC  = 'Live timeline news from Lebanese Forces Official Website';
+const FEED_LANG  = 'ar';
 
 function fetch_html(): string
 {
-    $attempts = [
-        [
-            'url'     => 'https://lebanese-forces.com',
-            'headers' => [
-                'Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-                'Accept-Language: ar-LB,ar;q=0.9,en;q=0.8',
-                'Sec-Ch-Ua: "Chromium";v="128", "Not;A=Brand";v="24", "Google Chrome";v="128"',
-                'Sec-Ch-Ua-Mobile: ?0',
-                'Sec-Ch-Ua-Platform: "Windows"',
-                'Upgrade-Insecure-Requests: 1',
-                'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36',
-            ],
-        ],
-        [
-            'url'     => 'https://allorigins.win' . urlencode(LF_URL),
-            'headers' => [
-                'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/128.0.0.0 Safari/537.36',
-            ],
-        ],
-        [
-            'url'     => 'https://codetabs.com' . urlencode(LF_URL),
-            'headers' => [
-                'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/128.0.0.0 Safari/537.36',
-            ],
-        ],
-    ];
-
-    $lastError = 'Unknown error';
-
-    foreach ($attempts as $attempt) {
-        $ch = curl_init($attempt['url']);
-        curl_setopt_array($ch, [
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT        => TIMEOUT_SEC,
-            CURLOPT_FOLLOWLOCATION => true,
-            CURLOPT_MAXREDIRS      => 5,
-            CURLOPT_HTTPHEADER     => $attempt['headers'],
-            CURLOPT_SSL_VERIFYPEER => true,
-            CURLOPT_ENCODING       => '',
-        ]);
-
-        $body  = curl_exec($ch);
-        $code  = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        $error = curl_error($ch);
-        curl_close($ch);
-
-        if ($body !== false && $error === '' && $code === 200 && stripos($body, 'timelineinside') !== false) {
-            return $body;
+    if (file_exists('/tmp/lf.html') && filesize('/tmp/lf.html') > 1000) {
+        $html = file_get_contents('/tmp/lf.html');
+        if ($html !== false && stripos($html, 'timelineinside') !== false) {
+            return $html;
         }
-        $lastError = "HTTP $code ($error)";
     }
-
-    throw new RuntimeException("Blocked by Lebanese Forces: $lastError");
+    throw new RuntimeException('Could not load timelineinside from browser dump');
 }
 
 function parse_items(string $html): array
