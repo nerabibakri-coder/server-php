@@ -26,11 +26,14 @@ jobs:
       - name: Generate RSS XML files
         run: |
           mkdir -p public
-          find . -name "*_rss.php" -print0 | while IFS= read -r -d '' file; do
+          echo "<h1>RSS Feeds</h1><ul>" > public/index.html
+          find . -type f -name "*.php" | while read -r file; do
             base=$(basename "$file" .php)
             echo "Running $file -> public/${base}.xml"
             php "$file" > "public/${base}.xml" || true
+            echo "<li><a href='${base}.xml'>${base}.xml</a></li>" >> public/index.html
           done
+          echo "</ul>" >> public/index.html
           ls -lh public/
 
       - name: Upload Pages artifact
