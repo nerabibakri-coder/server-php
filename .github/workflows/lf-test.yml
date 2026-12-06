@@ -5,8 +5,6 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 jobs:
   test-lf:
@@ -23,12 +21,11 @@ jobs:
 
       - name: Fetch LF via full browser
         run: |
-          xvfb-run -a google-chrome \
+          timeout 20s xvfb-run -a google-chrome \
             --no-sandbox \
             --disable-blink-features=AutomationControlled \
             --user-agent="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36" \
             --dump-dom \
-            --virtual-time-budget=10000 \
             "https://www.lebanese-forces.com/timeline/" > /tmp/lf.html || true
           ls -lh /tmp/lf.html
 
