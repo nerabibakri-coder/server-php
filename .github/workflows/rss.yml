@@ -25,11 +25,6 @@ jobs:
           php-version: '8.2'
           extensions: curl, xml, mbstring
 
-      - name: Fetch Lebanese Forces via real browser
-        run: |
-          google-chrome --headless --dump-dom --no-sandbox --disable-gpu --virtual-time-budget=8000 "https://www.lebanese-forces.com/timeline/" > /tmp/lf.html || true
-          ls -lh /tmp/lf.html
-
       - name: Generate RSS XML files
         run: |
           mkdir -p public
