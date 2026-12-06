@@ -1,0 +1,43 @@
+name: Update RSS Feeds
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: curl, xml, mbstring
+
+      - name: Generate RSS XML files
+        run: |
+          mkdir -p public
+          for file in artifacts/api-server/php/*.php; do
+            base=$(basename "$file" .php)
+            echo "Running $base..."
+            php "$file" > "public/${base}.xml" || true
+          done
+          ls -la public/
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
