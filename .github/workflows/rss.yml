@@ -25,10 +25,10 @@ jobs:
           php-version: '8.2'
           extensions: curl, xml, mbstring
 
-      - name: Fetch LF from ProFreeHost via browser
+      - name: Fetch LF from ProFreeHost safely
+        continue-on-error: true
         run: |
-          timeout 25s google-chrome --headless --no-sandbox --disable-gpu --dump-dom "http://ezyro.com" > /tmp/lf_from_pfh.xml || true
-          ls -lh /tmp/lf_from_pfh.xml
+          curl -sL --max-time 15 -A "Mozilla/5.0" "http://ezyro.com" > /tmp/lf_from_pfh.xml || true
 
       - name: Generate RSS XML files
         run: |
