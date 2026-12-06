@@ -26,12 +26,12 @@ jobs:
       - name: Generate RSS XML files
         run: |
           mkdir -p public
-          for file in artifacts/api-server/php/*.php; do
+          find . -name "*_rss.php" -print0 | while IFS= read -r -d '' file; do
             base=$(basename "$file" .php)
-            echo "Running $base..."
+            echo "Running $file -> public/${base}.xml"
             php "$file" > "public/${base}.xml" || true
           done
-          ls -la public/
+          ls -lh public/
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
