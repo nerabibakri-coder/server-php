@@ -29,16 +29,12 @@ jobs:
         run: |
           mkdir -p public
           echo "<h1>RSS Feeds</h1><ul>" > public/index.html
-          find . -type f -name "*.php" -not -name "lf_timeline_rss.php" | while read -r file; do
+          find . -type f -name "*.php" | while read -r file; do
             base=$(basename "$file" .php)
             echo "Running $file -> public/${base}.xml"
             php "$file" > "public/${base}.xml" || true
             echo "<li><a href='${base}.xml'>${base}.xml</a></li>" >> public/index.html
           done
-          if [ -f "lf_timeline_rss.xml" ]; then
-            cp -f lf_timeline_rss.xml public/lf_timeline_rss.xml
-            echo "<li><a href='lf_timeline_rss.xml'>lf_timeline_rss.xml</a></li>" >> public/index.html
-          fi
           echo "</ul>" >> public/index.html
           ls -lh public/
 
