@@ -1,4 +1,4 @@
-name: Test LF with Replit Nix Environment
+name: Test LF via Tor IP
 
 on:
   workflow_dispatch:
@@ -13,9 +13,25 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Install Nix (Same as Replit)
-        uses: DeterminateSystems/nix-installer-action@main
-
-      - name: Run LF script inside Nix php83
+      - name: Setup PHP and Tor
         run: |
-          nix shell nixpkgs#php83 --command php lf_timeline_rss.php
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq php-cli php-curl php-xml php-mbstring tor
+          sudo service tor start
+          sleep 8
+
+      - name: Run LF script via Tor SOCKS5 Proxy
+        run: |
+          for i in 1 2 3; do
+            echo "=== Attempt $i ==="
+            ALL_PROXY="socks5h://127.0.0.1:9050" php lf_timeline_rss.php > /tmp/lf_out.xml || true
+            if grep -q "<item>" /tmp/lf_out.xml; then
+              echo "SUCCESS!"
+              head -n 30 /tmp/lf_out.xml
+              exit 0
+            fi
+            cat /tmp/lf_out.xml
+            sudo service tor reload
+            sleep 5
+          done
+          exit 1
