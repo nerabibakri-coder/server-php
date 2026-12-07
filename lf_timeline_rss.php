@@ -34,9 +34,6 @@ function fetch_relay_text(): string
     if ($code !== 200) {
         throw new RuntimeException("Relay HTTP $code");
     }
-    if (stripos($body, 'Just a moment...') !== false) {
-        throw new RuntimeException("Cloudflare challenge still active on relay");
-    }
 
     return $body;
 }
@@ -46,8 +43,7 @@ function parse_markdown_items(string $text): array
     $items = [];
     $seen  = [];
 
-    // التقاط روابط المقالات المؤرخة من موقع القوات اللبنانية بصيغة Markdown: [العنوان](https://lebanese-forces.com)
-    preg_match_all('#\[([^\]]+)\]\((https://www\.lebanese-forces\.com/(\d{4})/(\d{2})/(\d{2})/[^)\s]+)\)#u', $text, $matches, PREG_SET_ORDER);
+    preg_match_all('#\[([^\]]+)\]\((https?://[^)\s]+/(\d{4})/(\d{2})/(\d{2})/[^)\s]+)\)#u', $text, $matches, PREG_SET_ORDER);
 
     foreach ($matches as $m) {
         $rawTitle = trim(preg_replace('/\s+/', ' ', $m[1]) ?? '');
@@ -61,7 +57,6 @@ function parse_markdown_items(string $text): array
         $timeText = '12:00';
         $title    = $rawTitle;
 
-        // استخراج الساعة إن كانت مدمجة في بداية العنوان مثل 17:25 ...
         if (preg_match('/^(\d{1,2}:\d{2})\s*(.+)$/u', $rawTitle, $tm)) {
             $timeText = $tm[1];
             $title    = trim($tm[2]);
@@ -80,7 +75,8 @@ function parse_markdown_items(string $text): array
     }
 
     if (empty($items)) {
-        throw new RuntimeException('No news items found in relay response');
+        $preview = mb_substr(preg_replace('/\s+/', ' ', $text) ?? '', 0, 800);
+        throw new RuntimeException('Preview: ' . $preview);
     }
 
     return $items;
