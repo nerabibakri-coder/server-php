@@ -1,30 +1,26 @@
 <?php
 declare(strict_types=1);
 
-const LF_URL       = 'https://lebanese-forces.com';
-const FEED_TITLE   = 'Lebanese Forces – على مدار الساعة (Timeline)';
-const FEED_DESC    = 'Live timeline news from Lebanese Forces Official Website';
-const FEED_LANG    = 'ar';
-const TIMEOUT_SEC  = 20;
+const LF_ORIGIN_URL = 'https://lebanese-forces.com';
+const LF_RELAY_URL  = 'https://jina.ai';
+const FEED_TITLE    = 'Lebanese Forces – على مدار الساعة (Timeline)';
+const FEED_DESC     = 'Live timeline news from Lebanese Forces Official Website';
+const FEED_LANG     = 'ar';
+const TIMEOUT_SEC   = 25;
 
-function fetch_html(): string
+function fetch_relay_text(): string
 {
-    $ch = curl_init(LF_URL);
+    $ch = curl_init(LF_RELAY_URL);
     curl_setopt_array($ch, [
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_TIMEOUT        => TIMEOUT_SEC,
         CURLOPT_FOLLOWLOCATION => true,
         CURLOPT_MAXREDIRS      => 5,
         CURLOPT_HTTPHEADER     => [
-            'Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-            'Accept-Language: ar,en;q=0.9',
-            'Accept-Encoding: gzip, deflate, br',
-            'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36',
-            'Referer: https://lebanese-forces.com',
-            'Cache-Control: no-cache',
+            'Accept: text/plain',
+            'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36',
         ],
         CURLOPT_SSL_VERIFYPEER => true,
-        CURLOPT_ENCODING       => '',
     ]);
 
     $body  = curl_exec($ch);
@@ -36,71 +32,55 @@ function fetch_html(): string
         throw new RuntimeException("cURL error: $error");
     }
     if ($code !== 200) {
-        throw new RuntimeException("HTTP $code from Lebanese Forces");
+        throw new RuntimeException("Relay HTTP $code");
     }
-    if (stripos($body, 'timelineinside') === false) {
-        throw new RuntimeException("Timeline section not found in response (possible Cloudflare block)");
+    if (stripos($body, 'Just a moment...') !== false) {
+        throw new RuntimeException("Cloudflare challenge still active on relay");
     }
 
     return $body;
 }
 
-function parse_items(string $html): array
+function parse_markdown_items(string $text): array
 {
-    libxml_use_internal_errors(true);
-    $dom = new DOMDocument('1.0', 'UTF-8');
-    $dom->loadHTML('<?xml encoding="UTF-8">' . $html, LIBXML_NOWARNING | LIBXML_NOERROR);
-    libxml_clear_errors();
+    $items = [];
+    $seen  = [];
 
-    $xpath = new DOMXPath($dom);
-    $ol = $xpath->query('//ol[@id="timelineinside"]');
-    if (!$ol || $ol->length === 0) {
-        throw new RuntimeException('Could not find #timelineinside element in page');
-    }
+    // التقاط روابط المقالات المؤرخة من موقع القوات اللبنانية بصيغة Markdown: [العنوان](https://lebanese-forces.com)
+    preg_match_all('#\[([^\]]+)\]\((https://www\.lebanese-forces\.com/(\d{4})/(\d{2})/(\d{2})/[^)\s]+)\)#u', $text, $matches, PREG_SET_ORDER);
 
-    $items   = [];
-    $listItems = $xpath->query('.//li', $ol->item(0));
+    foreach ($matches as $m) {
+        $rawTitle = trim(preg_replace('/\s+/', ' ', $m[1]) ?? '');
+        $href     = trim($m[2]);
 
-    foreach ($listItems as $li) {
-        $dataId = $li->getAttribute('data-id');
-        if (!$dataId) continue;
+        if ($rawTitle === '' || mb_strlen($rawTitle) < 12 || isset($seen[$href])) {
+            continue;
+        }
+        $seen[$href] = true;
 
-        $links = $xpath->query('.//a', $li);
-        if (!$links || $links->length === 0) continue;
+        $timeText = '12:00';
+        $title    = $rawTitle;
 
-        $anchor = $links->item(0);
-        $href   = $anchor->getAttribute('href');
-        $title  = trim(preg_replace('/\s+/', ' ', $anchor->textContent) ?? '');
-        $title  = rtrim($title, "\u{06D4}،,. \t\n");
-
-        $timeNodes = $xpath->query('.//time', $li);
-        $timeText  = ($timeNodes && $timeNodes->length > 0)
-            ? trim($timeNodes->item(0)->textContent)
-            : '00:00';
-
-        $pubDate = date(DATE_RSS);
-        if (preg_match('#/(\d{4})/(\d{2})/(\d{2})/#', $href, $m)) {
-            $ts = strtotime("{$m[1]}-{$m[2]}-{$m[3]} $timeText:00");
-            if ($ts !== false) {
-                $pubDate = date(DATE_RSS, $ts);
-            }
+        // استخراج الساعة إن كانت مدمجة في بداية العنوان مثل 17:25 ...
+        if (preg_match('/^(\d{1,2}:\d{2})\s*(.+)$/u', $rawTitle, $tm)) {
+            $timeText = $tm[1];
+            $title    = trim($tm[2]);
         }
 
-        $spans     = $xpath->query('.//span[contains(@class,"title")]', $li);
-        $important = false;
-        if ($spans && $spans->length > 0) {
-            $style = $spans->item(0)->getAttribute('style') ?? '';
-            $important = stripos($style, 'font-weight: bold') !== false;
-        }
+        $title = rtrim($title, "\u{06D4}،,. \t\n");
+
+        $ts = strtotime("{$m[3]}-{$m[4]}-{$m[5]} $timeText:00");
+        $pubDate = ($ts !== false) ? date(DATE_RSS, $ts) : date(DATE_RSS);
 
         $items[] = [
-            'id'        => $dataId,
-            'title'     => $title,
-            'link'      => $href,
-            'pubDate'   => $pubDate,
-            'important' => $important,
-            'time'      => $timeText,
+            'title'   => $title,
+            'link'    => $href,
+            'pubDate' => $pubDate,
         ];
+    }
+
+    if (empty($items)) {
+        throw new RuntimeException('No news items found in relay response');
     }
 
     return $items;
@@ -119,7 +99,7 @@ function xe(string $text): string
 function build_rss(array $items): string
 {
     $now      = date(DATE_RSS);
-    $feedLink = xe(LF_URL);
+    $feedLink = xe(LF_ORIGIN_URL);
 
     $xml  = '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
     $xml .= '<rss version="2.0"' . "\n";
@@ -132,18 +112,12 @@ function build_rss(array $items): string
     $xml .= '    <language>' . FEED_LANG . "</language>\n";
     $xml .= "    <lastBuildDate>$now</lastBuildDate>\n";
     $xml .= "    <ttl>5</ttl>\n";
-    $xml .= "    <generator>lf_timeline_rss.php v1</generator>\n";
+    $xml .= "    <generator>lf_timeline_rss.php v2-relay</generator>\n";
     $xml .= "    <atom:link href=\"$feedLink\" rel=\"self\" type=\"application/rss+xml\"/>\n";
 
-    if (empty($items)) {
-        $xml .= "    <!-- No timeline items found -->\n";
-    }
-
     foreach ($items as $item) {
-        $label = $item['important'] ? '[عاجل] ' . $item['title'] : $item['title'];
-
         $xml .= "    <item>\n";
-        $xml .= '      <title>' . xe($label) . "</title>\n";
+        $xml .= '      <title>' . xe($item['title']) . "</title>\n";
         $xml .= '      <link>' . xe($item['link']) . "</link>\n";
         $xml .= '      <description>' . cdata($item['title']) . "</description>\n";
         $xml .= '      <pubDate>' . $item['pubDate'] . "</pubDate>\n";
@@ -156,14 +130,14 @@ function build_rss(array $items): string
 }
 
 try {
-    $html  = fetch_html();
-    $items = parse_items($html);
+    $text  = fetch_relay_text();
+    $items = parse_markdown_items($text);
     echo build_rss($items);
 } catch (Throwable $e) {
     echo '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
     echo '<rss version="2.0"><channel>';
     echo '<title>Error – ' . xe(FEED_TITLE) . '</title>';
-    echo '<link>' . xe(LF_URL) . '</link>';
+    echo '<link>' . xe(LF_ORIGIN_URL) . '</link>';
     echo '<description>Feed error: ' . xe($e->getMessage()) . '</description>';
     echo '</channel></rss>' . "\n";
     exit(1);
