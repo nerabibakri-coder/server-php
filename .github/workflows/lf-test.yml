@@ -1,4 +1,4 @@
-name: Test LF via Tor IP
+name: Test LF via Stealth Browser
 
 on:
   workflow_dispatch:
@@ -10,28 +10,33 @@ jobs:
   test-lf:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Setup PHP and Tor
+      - name: Install Playwright & Stealth
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq php-cli php-curl php-xml php-mbstring tor
-          sudo service tor start
-          sleep 8
+          pip install -q playwright playwright-stealth
+          playwright install chromium
 
-      - name: Run LF script via Tor SOCKS5 Proxy
+      - name: Fetch LF Timeline with Stealth Chromium
         run: |
-          for i in 1 2 3; do
-            echo "=== Attempt $i ==="
-            ALL_PROXY="socks5h://127.0.0.1:9050" php lf_timeline_rss.php > /tmp/lf_out.xml || true
-            if grep -q "<item>" /tmp/lf_out.xml; then
-              echo "SUCCESS!"
-              head -n 30 /tmp/lf_out.xml
-              exit 0
-            fi
-            cat /tmp/lf_out.xml
-            sudo service tor reload
-            sleep 5
-          done
-          exit 1
+          python3 -c '
+          from playwright.sync_api import sync_playwright
+          from playwright_stealth import stealth_sync
+
+          with sync_playwright() as p:
+              browser = p.chromium.launch(headless=True, args=["--disable-blink-features=AutomationControlled"])
+              context = browser.new_context(
+                  user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36",
+                  locale="ar-LB"
+              )
+              page = context.new_page()
+              stealth_sync(page)
+              page.goto("https://lebanese-forces.com", wait_until="domcontentloaded", timeout=30000)
+              page.wait_for_timeout(12000)
+              print("TITLE:", page.title())
+              html = page.content()
+              print("HAS TIMELINE:", "timelineinside" in html)
+              if "timelineinside" in html:
+                  items = page.locator("#timelineinside li").all_inner_texts()
+                  for item in items[:5]:
+                      print("ITEM:", item.strip().replace("\n", " | "))
+              browser.close()
+          '
