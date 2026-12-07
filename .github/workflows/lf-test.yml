@@ -1,0 +1,25 @@
+name: Test LF Impersonate
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-lf:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Fetch LF with Chrome TLS Fingerprint
+        run: |
+          docker run --rm lwthiker/curl-impersonate:0.6-chrome \
+            curl_chrome116 -sL \
+            -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" \
+            -H "Accept-Language: ar-LB,ar;q=0.9,en;q=0.8" \
+            -H "Referer: https://lebanese-forces.com" \
+            "https://lebanese-forces.com" > /tmp/lf.html
+          ls -lh /tmp/lf.html
+          grep -i "timelineinside" /tmp/lf.html | head -n 3 || head -n 20 /tmp/lf.html
