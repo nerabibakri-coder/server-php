@@ -16,6 +16,6 @@ jobs:
       - name: Install Nix (Same as Replit)
         uses: DeterminateSystems/nix-installer-action@main
 
-      - name: Run LF script inside Nix php82
+      - name: Run LF script inside Nix php83
         run: |
-          nix shell nixpkgs#php82 --command php lf_timeline_rss.php
+          nix shell nixpkgs#php83 --command php lf_timeline_rss.php
