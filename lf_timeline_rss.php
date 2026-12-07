@@ -1,4 +1,4 @@
-name: Test LF with Replit Nix Environment
+name: Test LF with Nix PHP84
 
 on:
   workflow_dispatch:
@@ -13,9 +13,9 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Install Nix (Same as Replit)
+      - name: Install Nix
         uses: DeterminateSystems/nix-installer-action@main
 
-      - name: Run LF script inside Nix php83
+      - name: Run LF script inside Nix php84
         run: |
-          nix shell nixpkgs#php83 --command php lf_timeline_rss.php
+          nix shell nixpkgs#php84 --command php lf_timeline_rss.php
