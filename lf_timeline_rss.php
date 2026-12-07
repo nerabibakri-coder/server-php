@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-const LF_URL       = 'https://lebanese-forces.com';
+const LF_URL       = 'https://www.lebanese-forces.com/timeline/';
 const FEED_TITLE   = 'Lebanese Forces – على مدار الساعة (Timeline)';
 const FEED_DESC    = 'Live timeline news from Lebanese Forces Official Website';
 const FEED_LANG    = 'ar';
