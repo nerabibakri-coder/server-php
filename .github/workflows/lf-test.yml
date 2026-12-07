@@ -1,4 +1,4 @@
-name: Test LF via Tor Relay
+name: Test LF with Replit Nix Environment
 
 on:
   workflow_dispatch:
@@ -13,29 +13,9 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Install Tor
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq tor curl
-          sudo service tor start
-          sleep 8
+      - name: Install Nix (Same as Replit)
+        uses: DeterminateSystems/nix-installer-action@main
 
-      - name: Fetch LF Timeline via Tor SOCKS5
+      - name: Run LF script inside Nix php82
         run: |
-          for i in 1 2 3; do
-            echo "Attempt $i..."
-            curl -sL --max-time 25 --socks5-hostname 127.0.0.1:9050 \
-              -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36" \
-              -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" \
-              -H "Accept-Language: ar-LB,ar;q=0.9,en;q=0.8" \
-              -H "Referer: https://lebanese-forces.com" \
-              "https://lebanese-forces.com" > /tmp/lf_tor.html
-            if grep -qi "timelineinside" /tmp/lf_tor.html; then
-              echo "SUCCESS on attempt $i!"
-              break
-            fi
-            sudo service tor reload
-            sleep 5
-          done
-          ls -lh /tmp/lf_tor.html
-          grep -i "timelineinside" /tmp/lf_tor.html | head -n 3 || head -c 1000 /tmp/lf_tor.html
+          nix shell nixpkgs#php82 --command php lf_timeline_rss.php
