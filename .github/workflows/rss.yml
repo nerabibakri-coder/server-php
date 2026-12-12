@@ -11,3 +11,67 @@ permissions:
   contents: read
   pages: write
   id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: curl, xml, mbstring
+
+      - name: Generate RSS XML files
+        env:
+          SITE: https://nerabibakri-coder.github.io/server-php
+        run: |
+          mkdir -p public tmp
+          echo '<!doctype html><meta charset="utf-8"><title>RSS Feeds</title><h1>RSS Feeds</h1><ul>' > public/index.html
+          echo "### Feed results" >> "$GITHUB_STEP_SUMMARY"
+
+          find . -type f -name '*.php' -not -path './public/*' -not -path './.git/*' | sort | while read -r file; do
+            base=$(basename "$file" .php)
+            reason=""
+            if php "$file" > "tmp/$base.xml" 2> "tmp/$base.err" && grep -q '<item>' "tmp/$base.xml"; then
+              mv "tmp/$base.xml" "public/$base.xml"
+              status="OK"
+            else
+              reason=$(grep -o 'Feed error:[^<]*' "tmp/$base.xml" 2>/dev/null | head -c 200 || true)
+              if [ -z "$reason" ]; then reason=$(head -c 200 "tmp/$base.err" 2>/dev/null || true); fi
+              if curl -sf --max-time 20 "$SITE/$base.xml" -o "tmp/$base.old" && grep -q '<item>' "tmp/$base.old"; then
+                mv "tmp/$base.old" "public/$base.xml"
+                status="STALE (kept previous copy)"
+              else
+                status="FAILED (no previous copy)"
+                safe=$(printf '%s' "$reason" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g')
+                printf '<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0"><channel><title>%s (unavailable)</title><link>%s</link><description>Feed unavailable: %s</description></channel></rss>\n' "$base" "$SITE" "$safe" > "public/$base.xml"
+              fi
+              echo "::warning::$base -> $status | $reason"
+            fi
+            echo "$status  $base  $reason"
+            echo "- $status: $base $reason" >> "$GITHUB_STEP_SUMMARY"
+            echo "<li><a href=\"$base.xml\">$base.xml</a> - $status</li>" >> public/index.html
+          done
+
+          echo "</ul><p>Generated: $(date -u)</p>" >> public/index.html
+          ls -lh public/
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: public
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
