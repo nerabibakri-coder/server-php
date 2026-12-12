@@ -1,77 +1,188 @@
-name: Update RSS Feeds
+<?php
+/**
+ * nna_latest_news_rss.php
+ *
+ * Builds an RSS 2.0 feed of the latest news from the National News Agency (NNA)
+ * of Lebanon, using the same JSON API the website itself uses, requested by its
+ * normal hostname (https://backend.nna-leb.gov.lb) with normal TLS verification.
+ *
+ * Response shape:
+ *   { "data": { "news": [ { id, slug, url, title, publish_date, category, ... } ] } }
+ *
+ * Outputs RSS 2.0 XML to stdout (exit code 1 + error feed on failure).
+ */
+declare(strict_types=1);
 
-on:
-  schedule:
-    - cron: '*/20 * * * *'
-  workflow_dispatch:
-  push:
-    branches: [ main ]
+const API_URL      = 'https://backend.nna-leb.gov.lb/api/ar/news/latest?page=1';
+const SITE_BASE    = 'https://www.nna-leb.gov.lb';
+const FEED_TITLE   = 'الوكالة الوطنية للإعلام – آخر الأخبار';
+const FEED_DESC    = 'آخر الأخبار من الوكالة الوطنية للإعلام اللبنانية (NNA)';
+const FEED_LANG    = 'ar';
+const FEED_PAGE    = SITE_BASE . '/ar/latest-news';
+const TIMEOUT_SEC  = 20;
 
-permissions:
-  contents: read
-  pages: write
-  id-token: write
+// ---------------------------------------------------------------------------
+// Fetch
+// ---------------------------------------------------------------------------
 
-concurrency:
-  group: pages
-  cancel-in-progress: false
+function fetch_news(): array
+{
+    $ch = curl_init(API_URL);
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT        => TIMEOUT_SEC,
+        CURLOPT_CONNECTTIMEOUT => 10,
+        CURLOPT_FOLLOWLOCATION => true,
+        CURLOPT_MAXREDIRS      => 3,
+        CURLOPT_HTTPHEADER     => [
+            'Accept: application/json, text/plain, */*',
+            'Accept-Language: ar,en;q=0.9',
+            'User-Agent: Mozilla/5.0 (compatible; RSS-feed-reader)',
+        ],
+        CURLOPT_SSL_VERIFYPEER => true,
+        CURLOPT_SSL_VERIFYHOST => 2,
+        CURLOPT_ENCODING       => '',
+    ]);
 
-jobs:
-  build-and-deploy:
-    runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
+    $body  = curl_exec($ch);
+    $code  = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $error = curl_error($ch);
+    curl_close($ch);
 
-      - name: Setup PHP
-        uses: shivammathur/setup-php@v2
-        with:
-          php-version: '8.2'
-          extensions: curl, xml, mbstring
+    if ($body === false || $error !== '') {
+        throw new RuntimeException("cURL error: $error");
+    }
+    if ($code !== 200) {
+        throw new RuntimeException("Backend returned HTTP $code (body: " . substr((string)$body, 0, 200) . ')');
+    }
 
-      - name: Generate RSS XML files
-        env:
-          SITE: https://nerabibakri-coder.github.io/server-php
-        run: |
-          mkdir -p public tmp
-          echo '<!doctype html><meta charset="utf-8"><title>RSS Feeds</title><h1>RSS Feeds</h1><ul>' > public/index.html
-          echo "### Feed results" >> "$GITHUB_STEP_SUMMARY"
+    $data = json_decode((string)$body, true, 512, JSON_THROW_ON_ERROR);
+    if (!is_array($data) || !isset($data['data']['news']) || !is_array($data['data']['news'])) {
+        throw new RuntimeException('Unexpected JSON shape from NNA backend');
+    }
+    return $data['data']['news'];
+}
 
-          find . -type f -name '*.php' -not -path './public/*' -not -path './.git/*' | sort | while read -r file; do
-            base=$(basename "$file" .php)
-            reason=""
-            if php "$file" > "tmp/$base.xml" 2> "tmp/$base.err" && grep -q '<item>' "tmp/$base.xml"; then
-              mv "tmp/$base.xml" "public/$base.xml"
-              status="OK"
-            else
-              reason=$(grep -o 'Feed error:[^<]*' "tmp/$base.xml" 2>/dev/null | head -c 200 || true)
-              if [ -z "$reason" ]; then reason=$(head -c 200 "tmp/$base.err" 2>/dev/null || true); fi
-              if curl -sf --max-time 20 "$SITE/$base.xml" -o "tmp/$base.old" && grep -q '<item>' "tmp/$base.old"; then
-                mv "tmp/$base.old" "public/$base.xml"
-                status="STALE (kept previous copy)"
-              else
-                status="FAILED (no previous copy)"
-                safe=$(printf '%s' "$reason" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g')
-                printf '<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0"><channel><title>%s (unavailable)</title><link>%s</link><description>Feed unavailable: %s</description></channel></rss>\n' "$base" "$SITE" "$safe" > "public/$base.xml"
-              fi
-              echo "::warning::$base -> $status | $reason"
-            fi
-            echo "$status  $base  $reason"
-            echo "- $status: $base $reason" >> "$GITHUB_STEP_SUMMARY"
-            echo "<li><a href=\"$base.xml\">$base.xml</a> - $status</li>" >> public/index.html
-          done
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
 
-          echo "</ul><p>Generated: $(date -u)</p>" >> public/index.html
-          ls -lh public/
+function item_link(array $item): string
+{
+    // url field contains the canonical short link, e.g.
+    // https://nna-leb.gov.lb/ar/news/short/556321
+    $url = trim($item['url'] ?? '');
+    if ($url !== '' && str_starts_with($url, 'http')) {
+        return $url;
+    }
+    // fallback: construct from id
+    $id = (int) ($item['id'] ?? 0);
+    if ($id > 0) {
+        return 'https://nna-leb.gov.lb/ar/news/short/' . $id;
+    }
+    return FEED_PAGE;
+}
 
-      - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v4
-        with:
-          path: public
+function item_pubdate(array $item): string
+{
+    $ts = (int) ($item['publish_date'] ?? 0);
+    if ($ts > 0) {
+        return date(DATE_RSS, $ts);
+    }
+    return date(DATE_RSS);
+}
 
-      - name: Deploy to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@v4
+function item_category(array $item): string
+{
+    // category.translations.title holds the Arabic category name
+    return (string) ($item['category']['translations']['title']
+        ?? $item['category']['slug']
+        ?? '');
+}
+
+function cdata(string $text): string
+{
+    return '<![CDATA[' . str_replace(']]>', ']]]]><![CDATA[>', $text) . ']]>';
+}
+
+function xe(string $text): string
+{
+    return htmlspecialchars($text, ENT_XML1 | ENT_QUOTES, 'UTF-8');
+}
+
+// ---------------------------------------------------------------------------
+// Build RSS 2.0
+// ---------------------------------------------------------------------------
+
+function build_rss(array $news): string
+{
+    $now      = date(DATE_RSS);
+    $feedLink = xe(FEED_PAGE);
+
+    $xml  = '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
+    $xml .= '<rss version="2.0"' . "\n";
+    $xml .= '     xmlns:atom="http://www.w3.org/2005/Atom"' . "\n";
+    $xml .= '     xmlns:dc="http://purl.org/dc/elements/1.1/">' . "\n";
+    $xml .= "  <channel>\n";
+    $xml .= '    <title>' . xe(FEED_TITLE) . "</title>\n";
+    $xml .= "    <link>$feedLink</link>\n";
+    $xml .= '    <description>' . xe(FEED_DESC) . "</description>\n";
+    $xml .= '    <language>' . FEED_LANG . "</language>\n";
+    $xml .= "    <lastBuildDate>$now</lastBuildDate>\n";
+    $xml .= "    <ttl>3</ttl>\n";
+    $xml .= "    <generator>nna_latest_news_rss.php v1</generator>\n";
+    $xml .= '    <atom:link href="' . xe(FEED_PAGE) . '" rel="self" type="application/rss+xml"/>' . "\n";
+
+    if (empty($news)) {
+        $xml .= "    <!-- No news items found -->\n";
+    }
+
+    foreach ($news as $item) {
+        $title = trim((string) ($item['title'] ?? ''));
+        if ($title === '') {
+            continue;
+        }
+
+        $link    = item_link($item);
+        $pubDate = item_pubdate($item);
+        $cat     = item_category($item);
+        $id      = (int) ($item['id'] ?? 0);
+        $guid    = $id > 0 ? 'nna-' . $id : $link;
+
+        // Prefix exclusive items
+        if (!empty($item['is_exclusive'])) {
+            $title = '[خاص] ' . $title;
+        }
+
+        $xml .= "    <item>\n";
+        $xml .= '      <title>' . xe($title) . "</title>\n";
+        $xml .= '      <link>' . xe($link) . "</link>\n";
+        $xml .= '      <description>' . cdata($title) . "</description>\n";
+        $xml .= "      <pubDate>$pubDate</pubDate>\n";
+        $xml .= '      <guid isPermaLink="false">' . xe($guid) . "</guid>\n";
+        if ($cat !== '') {
+            $xml .= '      <category>' . xe($cat) . "</category>\n";
+        }
+        $xml .= "    </item>\n";
+    }
+
+    $xml .= "  </channel>\n</rss>\n";
+    return $xml;
+}
+
+// ---------------------------------------------------------------------------
+// Main
+// ---------------------------------------------------------------------------
+
+try {
+    $news = fetch_news();
+    echo build_rss($news);
+} catch (Throwable $e) {
+    echo '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
+    echo '<rss version="2.0"><channel>';
+    echo '<title>Error – ' . xe(FEED_TITLE) . '</title>';
+    echo '<link>' . xe(FEED_PAGE) . '</link>';
+    echo '<description>Feed error: ' . xe($e->getMessage()) . '</description>';
+    echo '</channel></rss>' . "\n";
+    exit(1);
+}
