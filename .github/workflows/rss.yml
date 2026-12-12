@@ -54,14 +54,14 @@ jobs:
                 status="STALE (kept previous copy)"
               else
                 status="FAILED (no previous copy)"
+                safe=$(printf '%s' "$reason" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g')
+                printf '<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0"><channel><title>%s (unavailable)</title><link>%s</link><description>Feed unavailable: %s</description></channel></rss>\n' "$base" "$SITE" "$safe" > "public/$base.xml"
               fi
               echo "::warning::$base -> $status | $reason"
             fi
             echo "$status  $base  $reason"
             echo "- $status: $base $reason" >> "$GITHUB_STEP_SUMMARY"
-            if [ -f "public/$base.xml" ]; then
-              echo "<li><a href=\"$base.xml\">$base.xml</a> - $status</li>" >> public/index.html
-            fi
+            echo "<li><a href=\"$base.xml\">$base.xml</a> - $status</li>" >> public/index.html
           done
 
           echo "</ul><p>Generated: $(date -u)</p>" >> public/index.html
