@@ -1,81 +1,48 @@
 name: Update RSS Feeds
 
 on:
-
-schedule:
-
-cron: '*/20 * * * *'
-
-workflow_dispatch:
-
-push:
-
-branches: [ main ]
+  schedule:
+    - cron: '*/20 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [ main ]
 
 permissions:
-
-contents: read
-
-pages: write
-
-id-token: write
+  contents: read
+  pages: write
+  id-token: write
 
 jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
 
-build-and-deploy:
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: curl, xml, mbstring
 
-runs-on: ubuntu-latest
+      - name: Generate RSS XML files
+        run: |
+          mkdir -p public
+          echo "<h1>RSS Feeds</h1><ul>" > public/index.html
+          find . -type f -name "*.php" | while read -r file; do
+            base=$(basename "$file" .php)
+            echo "Running $file -> public/${base}.xml"
+            php "$file" > "public/${base}.xml" || true
+            echo "<li><a href='${base}.xml'>${base}.xml</a></li>" >> public/index.html
+          done
+          echo "</ul>" >> public/index.html
+          ls -lh public/
 
-steps:
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: public
 
-name: Checkout code
-
-uses: actions/checkout@v4
-
-name: Setup PHP
-
-uses: shivammathur/setup-php@v2
-
-with:
-
-php-version: '8.2'
-
-extensions: curl, xml, mbstring
-
-name: Generate RSS XML files
-
-run: |
-
-mkdir -p public
-
-echo "<h1>RSS Feeds</h1><ul>" > public/index.html
-
-find . -type f -name "*.php" | while read -r file; do
-
-base=$(basename "$file" .php)
-
-echo "Running $file -> public/${base}.xml"
-
-php "$file" > "public/${base}.xml" || true
-
-echo "<li><a href='${base}.xml'>${base}.xml</a></li>" >> public/index.html
-
-done
-
-echo "</ul>" >> public/index.html
-
-ls -lh public/
-
-name: Upload Pages artifact
-
-uses: actions/upload-pages-artifact@v4
-
-with:
-
-path: public
-
-name: Deploy to GitHub Pages
-
-id: deployment
-
-uses: actions/deploy-pages@v4
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
